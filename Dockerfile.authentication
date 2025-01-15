@@ -1,0 +1,35 @@
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci
+
+COPY tsconfig.json nest-cli.json ./
+COPY common ./common
+COPY core ./core
+COPY config ./config
+COPY apps/authentication ./apps/authentication
+
+RUN npm run build:authentication
+
+FROM node:20-alpine AS runner
+
+WORKDIR /app
+
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nestjs -u 1001
+
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/package*.json ./
+
+USER nestjs
+
+ENV NODE_ENV=production
+ENV AUTH_SERVICE_HOST=0.0.0.0
+ENV AUTH_SERVICE_PORT=3001
+
+EXPOSE 3001
+
+CMD ["node", "dist/apps/authentication/main"]

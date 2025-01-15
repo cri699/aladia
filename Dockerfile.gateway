@@ -1,0 +1,35 @@
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci
+
+COPY tsconfig.json nest-cli.json ./
+COPY common ./common
+COPY core ./core
+COPY config ./config
+COPY apps/gateway ./apps/gateway
+
+RUN npm run build:gateway
+
+FROM node:20-alpine AS runner
+
+WORKDIR /app
+
+RUN apk add --no-cache curl && \
+    addgroup -g 1001 -S nodejs && \
+    adduser -S nestjs -u 1001
+
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/package*.json ./
+
+USER nestjs
+
+ENV NODE_ENV=production
+ENV GATEWAY_PORT=3000
+
+EXPOSE 3000
+
+CMD ["node", "dist/apps/gateway/main"]

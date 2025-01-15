@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: aladia-mongodb
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - aladia-network
+    healthcheck:
+      test: ['CMD', 'mongosh', '--eval', "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  authentication:
+    build:
+      context: .
+      dockerfile: Dockerfile.authentication
+    container_name: aladia-authentication
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017/aladia
+      - AUTH_SERVICE_HOST=0.0.0.0
+      - AUTH_SERVICE_PORT=3001
+    networks:
+      - aladia-network
+    healthcheck:
+      test: ['CMD', 'node', '-e', "require('net').connect(3001, 'localhost').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    container_name: aladia-gateway
+    ports:
+      - '3000:3000'
+    depends_on:
+      authentication:
+        condition: service_healthy
+    environment:
+      - GATEWAY_PORT=3000
+      - JWT_SECRET=${JWT_SECRET:-your-super-secret-jwt-key}
+      - JWT_EXPIRATION=1h
+      - AUTH_SERVICE_HOST=authentication
+      - AUTH_SERVICE_PORT=3001
+      - THROTTLE_TTL=60000
+      - THROTTLE_LIMIT=100
+    networks:
+      - aladia-network
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:3000/health/liveness']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  aladia-network:
+    driver: bridge
+
+volumes:
+  mongodb_data:
